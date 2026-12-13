@@ -26,6 +26,12 @@ jobs:
         with:
           lfs: true
 
+      - name: Get Unity Project Version
+        id: version
+        run: |
+          VERSION=$(grep "bundleVersion:" ProjectSettings/ProjectSettings.asset | awk '{print $2}')
+          echo "game_version=$VERSION" >> $GITHUB_OUTPUT
+
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
@@ -41,9 +47,10 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: StandaloneWindows64
+          buildName: ProwsSandGame
 
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: Build-StandaloneWindows64
+          name: name: ProwsSandGame-Windows-v${{ steps.version.outputs.game_version }}-b${{ github.run_number }}
           path: build/StandaloneWindows64
