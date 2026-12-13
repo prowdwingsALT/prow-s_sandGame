@@ -29,8 +29,9 @@ jobs:
       - name: Get Unity Project Version
         id: version
         run: |
-          VERSION=$(grep "bundleVersion:" ProjectSettings/ProjectSettings.asset | awk '{print $2}')
-          echo "game_version=$VERSION" >> $GITHUB_OUTPUT
+          VERSION=$(grep -a "bundleVersion:" ProjectSettings/ProjectSettings.asset | awk '{print $2}' | tr -d '\r')
+          if [ -z "$VERSION" ]; then VERSION="0.1.0"; fi
+          echo "game_version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -52,5 +53,5 @@ jobs:
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: name: ProwsSandGame-Windows-v${{ steps.version.outputs.game_version }}-b${{ github.run_number }}
+          name: ProwsSandGame-Windows-v${{ steps.version.outputs.game_version }}-b${{ github.run_number }}
           path: build/StandaloneWindows64
