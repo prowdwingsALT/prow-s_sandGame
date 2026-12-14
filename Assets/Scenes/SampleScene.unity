@@ -1664,8 +1664,8 @@ Transform:
   m_GameObject: {fileID: 1216823403}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -1.6003, y: 0, z: 1}
-  m_LocalScale: {x: 13, y: 10, z: 1}
+  m_LocalPosition: {x: -1.893059, y: 0, z: 1}
+  m_LocalScale: {x: 14, y: 10, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
@@ -1702,8 +1702,8 @@ MonoBehaviour:
     conductivity: 0
     stateFreezingPoint: 0
     stateMeltingPoint: 0
-    meltTo: 
-    freezeTo: 
+    meltTo: nil
+    freezeTo: nil
   - key: debugwater
     type: 4
     density: 1000000
@@ -1717,14 +1717,19 @@ MonoBehaviour:
     conductivity: 0
     stateFreezingPoint: 0
     stateMeltingPoint: 0
-    meltTo: 
-    freezeTo: 
+    meltTo: nil
+    freezeTo: nil
   JSONRelativePath: ElementData/base_elements.json
   modFolderRelativePath: ElementData/MODDED
   canUpdateGrid: 1
   ID_Indicator: {fileID: 1292274031}
   ID_Input: {fileID: 178690630}
   Pause_Indicator: {fileID: 1482086374}
+  BrushSize: 1
+  Brush: {fileID: 1532750213}
+  mainCanvas: {fileID: 1919682245}
+  tileUISize: 0
+  cellSize: {x: 0, y: 0}
 --- !u!1 &1292274029
 GameObject:
   m_ObjectHideFlags: 0
