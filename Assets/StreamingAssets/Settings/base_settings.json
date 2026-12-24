@@ -1,0 +1,10 @@
+{
+    "settings" : [
+        {
+            "startingBrushSize" : 1,
+            "startingEquippedID" : "sand",
+            "startingFPS" : 40,
+            "loadModsOnStartup" : false
+        }
+    ]
+}

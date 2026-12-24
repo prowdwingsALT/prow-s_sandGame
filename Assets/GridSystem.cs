@@ -4,6 +4,10 @@ using System.IO;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine;
+using System;
+using System.Runtime.InteropServices;
+using Unity.Mathematics;
+using Unity.VisualScripting;
 // for ANYONE that may be reading my code
 // sorry that its messy lmao, im new to cs and working on my organization TvT
 public enum ElementType
@@ -43,9 +47,24 @@ public struct GridElement
 }
 
 [System.Serializable]
+public struct Sttngs
+{
+    public int startingBrushSize;
+    public string startingEquippedID;
+    public int startingFPS;
+    public bool loadModsOnStartup;
+}
+
+[System.Serializable]
 public class ElementRegistryWrapper
 {
     public List<ElementRegistryIndex> elements;
+}
+
+[System.Serializable]
+public class SettingsWrapper
+{
+    public List<Sttngs> settings;
 }
 
 public class GridSystem : MonoBehaviour
@@ -75,6 +94,8 @@ public class GridSystem : MonoBehaviour
     private Texture2D texture;
     private Color32[] pixelBuffer;
 
+    public LayerMask gridLayer;
+
     public string JSONRelativePath; // path of the json path file 
     public string modFolderRelativePath;
 
@@ -90,7 +111,6 @@ public class GridSystem : MonoBehaviour
     public TextMeshProUGUI ID_Indicator;
     public TMP_InputField ID_Input;
 
-    public TextMeshProUGUI Pause_Indicator;
 
     public int BrushSize = 1;
 
@@ -102,13 +122,104 @@ public class GridSystem : MonoBehaviour
 
     public Vector2 cellSize;
 
+    public string settingsFilePath;
+
+    public Sttngs DefaultSettings;
+    private Sttngs currentSettings;
+
+    public float tickTimer; // public so other scripts can access if needed
+
+    public int targetFPS;
+    public float tickInterval;
+
+    public int currentTick;
+
+    public Button pauseButton;
+    public GameObject SettingsPanel;
+
+    public Sprite pauseButtonFalseSprite;
+    public Sprite pauseButtonTrueSprite;
+
+    public TMP_InputField STFPSSettingsField; // Sim Target FPS Settings Button
+    public TMP_InputField DSEIDSettingsField; // Default Selected Element ID Settings Button
+    public TMP_InputField DBSSettingsField; // Default Brush Size Settings Button
+    public Button LMOGSSettingsButton; // Load Mods on Game Startup Settings Button
+
+    public Sprite ButtonFalseImage;
+    public Sprite ButtonTrueImage;
+
+    public TextMeshProUGUI tickCountIndicator;
+    public TextMeshProUGUI elementAmountIndicator;
+
+    private Vector2Int? lastMouseGridPos;
+
     void Start()
     {
         print("initializing grid");
 
         LoadElementsFromJSON("baseElements", null);
 
-        if (Directory.Exists(Path.Combine(Application.streamingAssetsPath, modFolderRelativePath)))
+        string settingsRelativeFilePath = Path.Combine(Application.streamingAssetsPath, settingsFilePath);
+        string settingsPersistantRelativeFilePath = Path.Combine(Application.persistentDataPath, settingsFilePath);
+        if (File.Exists(settingsPersistantRelativeFilePath))
+        {
+            string jsonString = File.ReadAllText(settingsPersistantRelativeFilePath);
+            SettingsWrapper loadedDat = JsonUtility.FromJson<SettingsWrapper>(jsonString);
+
+            if (loadedDat != null && loadedDat.settings != null)
+            {
+                currentSettings = loadedDat.settings[0];
+                if (loadedDat.settings[0].startingFPS <= 0)
+                {
+                    if (DefaultSettings.startingFPS <= 0)
+                    {
+                        currentSettings.startingFPS = 40;
+                    }
+                    else
+                    {
+                        currentSettings.startingFPS = DefaultSettings.startingFPS;
+                    }
+                }
+            }
+            else
+            {
+                Debug.LogError("OHHH MY GOD THIS TIME THE GODDAMN SETTINGS HOLDER IS NULL AAAAAAAAAAAAAAAAAAA");
+                currentSettings = DefaultSettings;
+            }
+        }
+        else if (File.Exists(settingsRelativeFilePath))
+        {
+            string jsonString = File.ReadAllText(settingsRelativeFilePath);
+            SettingsWrapper loadedDat = JsonUtility.FromJson<SettingsWrapper>(jsonString);
+
+            if (loadedDat != null && loadedDat.settings != null)
+            {
+                currentSettings = loadedDat.settings[0];
+                if (loadedDat.settings[0].startingFPS <= 0)
+                {
+                    if (DefaultSettings.startingFPS <= 0)
+                    {
+                        currentSettings.startingFPS = 40;
+                    }
+                    else
+                    {
+                        currentSettings.startingFPS = DefaultSettings.startingFPS;
+                    }
+                }
+            }
+            else
+            {
+                Debug.LogError("OHHH MY GOD THIS TIME THE GODDAMN SETTINGS HOLDER IS NULL AAAAAAAAAAAAAAAAAAA");
+                currentSettings = DefaultSettings;
+            }
+        }
+        else
+        {
+            Debug.LogError("IM THROWING AN ERROR AT YOU AND ITS THAT I CANT FIND NO GODDAMN BASE SETTINGS FILE AAAAAAAAAAA");
+            currentSettings = DefaultSettings;
+        }
+
+        if (Directory.Exists(Path.Combine(Application.streamingAssetsPath, modFolderRelativePath)) && currentSettings.loadModsOnStartup == true)
         {
             foreach (var modFile in Directory.GetFiles(Path.Combine(Application.streamingAssetsPath, modFolderRelativePath), "*.json"))
             {
@@ -120,6 +231,22 @@ public class GridSystem : MonoBehaviour
         {
            elementLookup[element.key] = element;
         }
+
+        targetFPS = currentSettings.startingFPS;
+        tickInterval = 1.0f / targetFPS;
+        currentTick = 0;
+
+        STFPSSettingsField.text = currentSettings.startingFPS.ToString();
+        DSEIDSettingsField.text = currentSettings.startingEquippedID;
+        DBSSettingsField.text = currentSettings.startingBrushSize.ToString();
+
+        if (currentSettings.loadModsOnStartup == true)
+            LMOGSSettingsButton.image.sprite = ButtonTrueImage;
+        else
+            LMOGSSettingsButton.image.sprite = ButtonFalseImage;
+
+        BrushSize = currentSettings.startingBrushSize;
+        equippedID = currentSettings.startingEquippedID;
 
         width = Mathf.RoundToInt(transform.lossyScale.x / gridTileSizeX);
         height = Mathf.RoundToInt(transform.lossyScale.y / gridTileSizeY);
@@ -140,7 +267,7 @@ public class GridSystem : MonoBehaviour
         pixelBuffer = new Color32[width * height];
         for (int i = 0; i < pixelBuffer.Length; i++)
         {
-                pixelBuffer[i] = new Color32(0, 0, 0, 255);
+                pixelBuffer[i] = new Color32(0, 0, 0, 0);
         }
         texture.SetPixels32(pixelBuffer);
         texture.Apply();
@@ -162,25 +289,37 @@ public class GridSystem : MonoBehaviour
             }
         }
 
-        gridInit = true;
-
         ID_Indicator.text = "Currently Selected Element:\n" + equippedID;
+        ID_Input.onSubmit.AddListener(HandleSubmit);
 
+        gridInit = true;
         print("Grid initialized");
+
+        SettingsPanel.SetActive(false);
     }
 
     // Update is called once per frame
     void Update()
     {
-        mouseButtonHandler();
+        MouseButtonHandler();
 
-        scrollWheelHandler();
+        ScrollWheelHandler();
+
+        SpaceBarHandler();
+
+        GridIndicatorHandler();
 
         if (canUpdateGrid == true)
         {
-            updateGrid();
-        }
+            tickTimer += Time.deltaTime;
+            if (tickTimer >= tickInterval)
+            {
+                tickTimer -= tickInterval;
+                currentTick += 1;
 
+                UpdateGrid();
+            }
+        }
 
         if (textureDirty == true)
         {
@@ -190,7 +329,7 @@ public class GridSystem : MonoBehaviour
         }
     }
 
-    void updateGrid()
+    void UpdateGrid()
     {
         toAdd.Clear();
         toRemove.Clear();
@@ -204,9 +343,12 @@ public class GridSystem : MonoBehaviour
         // rendering and physics handler
         foreach (Vector2Int pos in sortedElements)
         {
+            ElementRegistryIndex currentdata = default;
             ElementRegistryIndex bottomData = default;
             ElementRegistryIndex blData = default;
             ElementRegistryIndex brData = default;
+            ElementRegistryIndex rData = default;
+            ElementRegistryIndex lData = default;
 
             int x = pos.x;
             int y = pos.y;
@@ -223,36 +365,36 @@ public class GridSystem : MonoBehaviour
                     {
                         if (ElementGrid[x, y - 1].id == "empty")
                         {
-                            moveElement(x, y, 0, -1);
+                            MoveElement(x, y, 0, -1);
                             continue;
                         }
                         else if (x > 0 && x < width - 1 && ElementGrid[x - 1, y - 1].id == "empty" && ElementGrid[x + 1, y - 1].id == "empty")
                         {
-                            if (Random.Range(0, 2) == 0) // make mountains more natural ig
+                            if (UnityEngine.Random.Range(0, 2) == 0) // make mountains more natural ig
                             {
-                                moveElement(x, y, -1, -1);
+                                MoveElement(x, y, -1, -1);
                                 continue;
                             }
                             else
                             {
-                                moveElement(x, y, 1, -1);
+                                MoveElement(x, y, 1, -1);
                                 continue;
                             }
                         }
                         else if (x > 0 && ElementGrid[x - 1, y - 1].id == "empty")
                         {
-                            moveElement(x, y, -1, -1);
+                            MoveElement(x, y, -1, -1);
                             continue;
                         }
                         else if (x < width - 1 && ElementGrid[x + 1, y - 1].id == "empty")
                         {
-                            moveElement(x, y, 1, -1);
+                            MoveElement(x, y, 1, -1);
                             continue;
                         }
                         else if (y > 0 && elementLookup.TryGetValue(ElementGrid[x, y - 1].id, out bottomData) && elementLookup.TryGetValue(ElementGrid[x, y].id, out ElementRegistryIndex currentData)
                             && bottomData.type == ElementType.Liquid && bottomData.density <= currentData.density)
                         {
-                            swapElementAWithB(new Vector2Int(x, y), new Vector2Int(x, y - 1));
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x, y - 1));
                             continue;
                         }
                         else if (y > 0 && x > 0 && x < width - 1 &&
@@ -264,14 +406,14 @@ public class GridSystem : MonoBehaviour
                             && brData.type == ElementType.Liquid
                             && brData.density <= currentData.density)
                         {
-                            if (Random.Range(0, 2) == 0)
+                            if (UnityEngine.Random.Range(0, 2) == 0)
                             {
-                                swapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
+                                SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
                                 continue;
                             }
                             else
                             {
-                                swapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
+                                SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
                                 continue;
                             }
                         }
@@ -281,7 +423,7 @@ public class GridSystem : MonoBehaviour
                             && blData.type == ElementType.Liquid
                             && blData.density <= currentData.density)
                         {
-                            swapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
                             continue;
                         }
                         else if (y > 0 && x < width - 1
@@ -290,7 +432,7 @@ public class GridSystem : MonoBehaviour
                             && brData.type == ElementType.Liquid
                             && brData.density <= currentData.density)
                         {
-                            swapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
                             continue;
                         }
                     }
@@ -299,49 +441,136 @@ public class GridSystem : MonoBehaviour
                 {
                     if (y > 0 && (ElementGrid[x, y - 1].id == "empty" || (x > 0 && ElementGrid[x - 1, y - 1].id == "empty") || (x < width - 1 && ElementGrid[x + 1, y - 1].id == "empty")))
                     {
-                        if (y > 0 && ElementGrid[x, y - 1].id == "empty")
+                        if (y > 0 && ElementGrid[x, y - 1].id == "empty"
+                                || (elementLookup.TryGetValue(ElementGrid[x, y].id, out currentdata) && elementLookup.TryGetValue(ElementGrid[x, y - 1].id, out bottomData)
+                                && bottomData.type == ElementType.Liquid
+                                && bottomData.density < currentdata.density))
                         {
-                            moveElement(x, y, 0, -1);
-                            continue;
-                        }
-                        else if (x > 0 && ElementGrid[x - 1, y - 1].id == "empty")
-                        {
-                            moveElement(x, y, -1, -1);
-                            continue;
-                        }
-                        else if (x < width - 1 && ElementGrid[x + 1, y - 1].id == "empty")
-                        {
-                            moveElement(x, y, 1, -1);
-                            continue;
-                        }
-                    }
-                    else
-                    {
-                        if (x > 0 && x < width - 1 && ElementGrid[x + 1, y].id == "empty" && ElementGrid[x - 1, y].id == "empty")
-                        {
-                            if (Random.Range(0,2) == 0) // random.range's problems strike again! TvT
+                            if (ElementGrid[x, y - 1].id == "empty")
                             {
-                                moveElement(x, y, 1, 0);
+                                MoveElement(x, y, 0, -1);
                                 continue;
                             }
                             else
                             {
-                                moveElement(x, y, -1, 0);
+                                SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x, y - 1));
+                                continue;
+                            }
+                        }
+                        else if (x > 0 && ElementGrid[x - 1, y - 1].id == "empty")
+                        {
+                            MoveElement(x, y, -1, -1);
+                            continue;
+                        }
+                        else if (x < width - 1 && ElementGrid[x + 1, y - 1].id == "empty")
+                        {
+                            MoveElement(x, y, 1, -1);
+                            continue;
+                        }
+                    }
+                    else if ((x > 0 && x < width - 1 && ElementGrid[x + 1, y].id == "empty" && ElementGrid[x - 1, y].id == "empty")
+                        || (x > 0 && ElementGrid[x - 1, y].id == "empty")
+                        || (x < width - 1 && ElementGrid[x + 1, y].id == "empty"))
+                    {
+                        if (x > 0 && x < width - 1 && ElementGrid[x + 1, y].id == "empty" && ElementGrid[x - 1, y].id == "empty")
+                        {
+                            if (UnityEngine.Random.Range(0,2) == 0) // random.range's problems strike again! TvT
+                            {
+                                MoveElement(x, y, 1, 0);
+                                continue;
+                            }
+                            else
+                            {
+                                MoveElement(x, y, -1, 0);
                                 continue;
                             }
                         }
                         else if (x > 0 && ElementGrid[x - 1, y].id == "empty")
                         {
-                            moveElement(x, y, -1, 0);
+                            MoveElement(x, y, -1, 0);
                             continue;
                         }
                         else if (x < width - 1 && ElementGrid[x + 1, y].id == "empty")
                         {
-                            moveElement(x, y, 1, 0);
+                            MoveElement(x, y, 1, 0);
+                            continue;
+                        }
+                    }
+                    else if (elementLookup.TryGetValue(ElementGrid[x, y].id, out currentdata)
+                        && y > 0
+                        && elementLookup.TryGetValue(ElementGrid[x, y - 1].id, out bottomData)
+                        && bottomData.type == ElementType.Liquid
+                        && bottomData.density < currentdata.density)
+                    {
+                        SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x, y - 1));
+                        continue;
+                    }
+                    else if (y > 0
+                        && ((x > 0 && elementLookup.TryGetValue(ElementGrid[x - 1, y - 1].id, out blData) && ElementGrid[x - 1, y - 1].id != ElementGrid[x, y].id)
+                        || (x < width - 1 && elementLookup.TryGetValue(ElementGrid[x + 1, y - 1].id, out brData) && ElementGrid[x + 1, y - 1].id != ElementGrid[x, y].id)))
+                    {
+                        if (x > 0 && blData.density < currentdata.density && blData.type == ElementType.Liquid)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
+                            continue;
+                        }
+                        else if (x < width - 1 && brData.density < currentdata.density && brData.type == ElementType.Liquid)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
+                            continue; // im actually an idiot i keep forgetting these lmao
+                        }
+                    }
+                    else if (x > 0 && elementLookup.TryGetValue(ElementGrid[x - 1, y].id, out lData) && ElementGrid[x - 1, y].id != ElementGrid[x, y].id
+                        && lData.type == ElementType.Liquid
+                        && x < width - 1 && elementLookup.TryGetValue(ElementGrid[x + 1, y].id, out rData) && ElementGrid[x + 1, y].id != ElementGrid[x, y].id
+                        && rData.type == ElementType.Liquid)
+                    {
+                        if (UnityEngine.Random.Range(0, 2) == 0)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y));
+                            continue;
+                        }
+                        else
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y));
+                            continue;
+                        }
+                    }
+                    else if (x > 0 && blData.density < currentdata.density && x < width - 1 && brData.density < currentdata.density
+                        && blData.type == ElementType.Liquid && brData.type == ElementType.Liquid)
+                    {
+                        if (UnityEngine.Random.Range(0, 2) == 0)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y - 1));
+                            continue;
+                        }
+                        else
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y - 1));
+                            continue;
+                        }
+                    }
+                    else if ((x > 0 && elementLookup.TryGetValue(ElementGrid[x - 1, y].id, out lData) && ElementGrid[x - 1, y].id != ElementGrid[x, y].id
+                        && lData.type == ElementType.Liquid)
+                        || (x < width - 1 && elementLookup.TryGetValue(ElementGrid[x + 1, y].id, out rData) && ElementGrid[x + 1, y].id != ElementGrid[x, y].id
+                        && rData.type == ElementType.Liquid))
+                    {
+                        if (x > 0 && lData.density < currentdata.density && lData.type == ElementType.Liquid)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x - 1, y));
+                            continue;
+                        }
+                        else if (x < width - 1 && rData.density < currentdata.density && rData.type == ElementType.Liquid)
+                        {
+                            SwapElementAWithB(new Vector2Int(x, y), new Vector2Int(x + 1, y));
                             continue;
                         }
                     }
                 }
+                //else if (eqData.type == ElementType.Gas) // yeaaa i aint starting on that yet
+                //{
+                    
+                //}
             }
 
             //texture.SetPixel(x, y, ElementGrid[x, y].color);
@@ -352,60 +581,69 @@ public class GridSystem : MonoBehaviour
         foreach (var p in toAdd) liveElements.Add(p);
     }
 
-    void mouseButtonHandler()
+    void MouseButtonHandler()
     {
         if (Mouse.current != null && Mouse.current.leftButton.isPressed)
         {
-            Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
-            if (Physics.Raycast(ray, out RaycastHit hit))
+            HandleStroke(equippedID);
+        }
+        else if (Mouse.current != null && Mouse.current.rightButton.isPressed)
+        {
+            HandleStroke("empty");
+        }
+        else
+        {
+            lastMouseGridPos = null;
+        }
+    }
+
+    void HandleStroke(string ElmID)
+    {
+        Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
+        if (Physics.Raycast(ray, out RaycastHit hit, Mathf.Infinity, gridLayer))
+        {
+            int xx = (int)(hit.textureCoord.x * width);
+            int yy = (int)(hit.textureCoord.y * height);
+            if (elementLookup.TryGetValue(ElmID, out ElementRegistryIndex eqData) && elementLookup.TryGetValue("empty",  out ElementRegistryIndex emptyData))
             {
-                int xx = (int)(hit.textureCoord.x * width);
-                int yy = (int)(hit.textureCoord.y * height);
-                if (elementLookup.TryGetValue(equippedID, out ElementRegistryIndex eqData) && elementLookup.TryGetValue("empty",  out ElementRegistryIndex emptyData))
+                if (lastMouseGridPos == null || (lastMouseGridPos.Value.x == xx && lastMouseGridPos.Value.y == yy))
                 {
                     int radius = BrushSize / 2;
-                    
-                    for (int x = -radius; x <= radius; x++)
+                    DrawBrushAt(new Vector2Int(xx, yy), ElmID, radius);
+                }
+                else if (lastMouseGridPos != null && lastMouseGridPos.Value.x < width && lastMouseGridPos.Value.x >= 0 && lastMouseGridPos.Value.y < height && lastMouseGridPos.Value.y >= 0)
+                {
+                    int dx = xx - lastMouseGridPos.Value.x;
+                    int dy = yy - lastMouseGridPos.Value.y;
+
+                    int steps = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+
+                    for (int dd = 0; dd <= steps; dd++)
                     {
-                        for (int y = -radius; y <= radius; y++)
+                        float t = (float)dd / steps;
+
+                        if (t > 0)
                         {
-                            if ((xx + x) >= 0 && (xx + x) < width && (yy + y) >= 0 && (yy + y) < height && (ElementGrid[x + xx, y + yy].id == "empty" || equippedID == "empty"))
-                            {
-                                textureDirty = true;
-                                setElement(x + xx, y + yy, equippedID);
-                            }
+                            Vector2 lerped = Vector2.Lerp(new Vector2(xx, yy), (Vector2)lastMouseGridPos.Value, t);
+
+                            int rx = Mathf.RoundToInt(lerped.x); // i was mistaking Vector2 for lerped
+                            int ry = Mathf.RoundToInt(lerped.y);
+
+                            DrawBrushAt(new Vector2Int(rx, ry), ElmID, BrushSize / 2);
                         }
                     }
                 }
             }
+
+            lastMouseGridPos = new Vector2Int(xx, yy);
         }
-        else if (Mouse.current != null && Mouse.current.rightButton.isPressed)
+        else
         {
-            Ray ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
-            if (Physics.Raycast(ray, out RaycastHit hit))
-            {
-                int xx = (int)(hit.textureCoord.x * width);
-                int yy = (int)(hit.textureCoord.y * height);
-                if (elementLookup.TryGetValue("empty",  out ElementRegistryIndex emptyData))
-                {
-                    int radius = BrushSize / 2;
-                    for (int x = -radius; x <= radius; x++)
-                    {
-                        for (int y = -radius; y <= radius; y++)
-                        {
-                            if ((xx + x) >= 0 && (xx + x) < width && (yy + y) >= 0 && (yy + y) < height)
-                            {
-                                textureDirty = true;
-                                setElement(x + xx, y + yy, "empty");
-                            }
-                        }
-                    } // looping the brackets LMAOO
-                }
-            }
+            lastMouseGridPos = null;
         }
     }
 
-    void scrollWheelHandler()
+    void ScrollWheelHandler()
     {
         if (Mouse.current != null)
         {
@@ -432,10 +670,56 @@ public class GridSystem : MonoBehaviour
                 Brush.rectTransform.sizeDelta = new Vector2(BrushSize * tileUISize, BrushSize * tileUISize);
                 //Brush.rectTransform.sizeDelta = new Vector2(10f, 10f);
             }
+            if (BrushSize == 1 && Brush.rectTransform.sizeDelta != new Vector2(7f, 7f))
+            {
+                Brush.rectTransform.sizeDelta = new Vector2(7f, 7f);
+            }
         }
     }
 
-    public void setElement(int x, int y, string id)
+    void SpaceBarHandler()
+    {
+        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+        {
+            if (canUpdateGrid == true)
+            {
+                canUpdateGrid = false; // note to self: you can flip bools by calling !bool... huh
+
+                pauseButton.image.sprite = pauseButtonFalseSprite;
+            }
+            else
+            {
+                canUpdateGrid = true;
+
+                pauseButton.image.sprite = pauseButtonTrueSprite;
+            }
+        }
+    }
+
+    void GridIndicatorHandler()
+    {
+        tickCountIndicator.text = "tick:\n" + currentTick.ToString();
+        elementAmountIndicator.text = liveElements.Count.ToString() + "\nlive elements";
+    }
+
+    public void DrawBrushAt(Vector2Int Position, string ElemID, int radius)
+    {
+        int xxx = Position.x;
+        int yyy = Position.y;
+        for (int x = -radius; x <= radius; x++)
+        {
+            for (int y = -radius; y <= radius; y++)
+            {
+                if ((xxx + x) >= 0 && (xxx + x) < width && (yyy + y) >= 0 && (yyy + y) < height && (ElementGrid[x + xxx, y + yyy].id == "empty" || ElemID == "empty"))
+                {
+                    textureDirty = true;
+                    SetElement(x + xxx, y + yyy, ElemID);
+                }
+            }
+        }
+    }
+
+    public void SetElement(int x, int y, string id)
     {
         if (x > -1 && y > -1 && x < width && y < height && elementLookup.TryGetValue("empty", out ElementRegistryIndex emptyData) && elementLookup.TryGetValue(id, out ElementRegistryIndex eqData))
         {
@@ -443,7 +727,7 @@ public class GridSystem : MonoBehaviour
             ElementGrid[x, y].id = eqData.key;
             ElementGrid[x, y].elementX = x;
             ElementGrid[x, y].elementY = y;
-            ElementGrid[x, y].color = eqData.colorPalette[Random.Range(0, eqData.colorPalette.Length)];
+            ElementGrid[x, y].color = eqData.colorPalette[UnityEngine.Random.Range(0, eqData.colorPalette.Length)];
             ElementGrid[x, y].tempurature = 20f;
             ElementGrid[x, y].lifetime = 0f;
 
@@ -460,7 +744,7 @@ public class GridSystem : MonoBehaviour
         }
     }
 
-    public void moveElement(int x, int y, int xDiff, int yDiff) // IM NOT AFRAID ANYMORE! DID YOU HEAR ME? I SAID, IM NOT AFRAID ANYMORE !! >:(
+    public void MoveElement(int x, int y, int xDiff, int yDiff) // IM NOT AFRAID ANYMORE! DID YOU HEAR ME? I SAID, IM NOT AFRAID ANYMORE !! >:(
     {
         if (elementLookup.TryGetValue("empty", out ElementRegistryIndex emptyData)) // AAAAAAAAAAAAAA ,O^C,
         {
@@ -473,7 +757,7 @@ public class GridSystem : MonoBehaviour
 			ElementGrid[x, y].lifetime = 0f;
 
             pixelBuffer[y * width + x] = ElementGrid[x, y].color;
-            pixelBuffer[y * width + x] = emptyData.colorPalette[Random.Range(0, emptyData.colorPalette.Length)];
+            pixelBuffer[y * width + x] = emptyData.colorPalette[UnityEngine.Random.Range(0, emptyData.colorPalette.Length)];
             pixelBuffer[(y + yDiff) * width + (x + xDiff)] = ElementGrid[x + xDiff, y + yDiff].color;
                         
             toRemove.Add(new Vector2Int(x, y));
@@ -481,7 +765,7 @@ public class GridSystem : MonoBehaviour
         }
     }
 
-    public void swapElementAWithB(Vector2Int APos, Vector2Int BPos)
+    public void SwapElementAWithB(Vector2Int APos, Vector2Int BPos)
     {
         GridElement ADat = ElementGrid[APos.x, APos.y];
         GridElement BDat = ElementGrid[BPos.x, BPos.y];
@@ -510,23 +794,19 @@ public class GridSystem : MonoBehaviour
         }
     }
 
-    public void Accept_ID_from_input() // used underscores for a different naming style to easily find the function in dropdown menu :P
-    {
-        equippedID = ID_Input.text;
-        ID_Indicator.text = "Currently Selected Element:\n" + equippedID;
-    }
-
     public void Toggle_Pause()
     {
         if (canUpdateGrid == true)
         {
-            canUpdateGrid = false;
-            Pause_Indicator.text = "PAUSE: TRUE";
+            canUpdateGrid = false; 
+
+            pauseButton.image.sprite = pauseButtonFalseSprite;
         }
         else
         {
             canUpdateGrid = true;
-            Pause_Indicator.text = "PAUSE: FALSE";
+
+            pauseButton.image.sprite = pauseButtonTrueSprite;
         }
     }
 
@@ -549,7 +829,7 @@ public class GridSystem : MonoBehaviour
                                 ElementGrid[i, j].elementY = j;
                                 ElementGrid[i, j].tempurature = 20f;
                                 ElementGrid[i, j].lifetime = 0f;
-                                ElementGrid[i, j].color = emptyData.colorPalette[Random.Range(0, emptyData.colorPalette.Length)];
+                                ElementGrid[i, j].color = emptyData.colorPalette[UnityEngine.Random.Range(0, emptyData.colorPalette.Length)];
                 
                                 liveElements.Remove(new Vector2Int(i, j));
                                 pixelBuffer[j * width + i] = ElementGrid[i, j].color;
@@ -559,6 +839,118 @@ public class GridSystem : MonoBehaviour
                 }
             }
         }
+    }
+
+    private void HandleSubmit(string txt)
+    {
+        if (elementLookup.TryGetValue(txt.ToLower(), out ElementRegistryIndex idreq)) // i dont get why ur forced to assign an outputted var
+            equippedID = txt.ToLower(); // (was) pretty simple !
+        else
+        {
+            equippedID = "sand";
+            Debug.LogWarning("UH OH! " + txt.ToUpper() + " DOESNT EXIST, YOU SILLY GOOSE!");
+        }
+        
+        ID_Indicator.text = "Currently Selected Element:\n" + equippedID;
+    }
+
+    public void ToggleSettings()
+    {
+        SettingsPanel.SetActive(!SettingsPanel.activeSelf); // well that was easy, a bit TOO easy...
+    }
+
+    public void ResetSettingsToDefaults()
+    {
+        currentSettings = DefaultSettings;
+
+        if (currentSettings.loadModsOnStartup == true)
+        {
+            LMOGSSettingsButton.image.sprite = ButtonTrueImage;
+        }
+        else
+        {
+            LMOGSSettingsButton.image.sprite = ButtonFalseImage;
+        }
+
+        STFPSSettingsField.text = currentSettings.startingFPS.ToString();
+        DSEIDSettingsField.text = currentSettings.startingEquippedID;
+        DBSSettingsField.text = currentSettings.startingBrushSize.ToString();
+    }
+
+    public void ToggleModLoadingSetting()
+    {
+        if (LMOGSSettingsButton.image.sprite == ButtonTrueImage)
+        {
+            LMOGSSettingsButton.image.sprite = ButtonFalseImage;
+        }
+        else
+        {
+            LMOGSSettingsButton.image.sprite = ButtonTrueImage;
+        }
+    }
+
+    public void SaveEnteredSettings()
+    {
+        if (int.TryParse(STFPSSettingsField.text, out int trgfps) && trgfps > 0)
+        {
+            currentSettings.startingFPS = trgfps;
+            tickTimer = 0f;
+            targetFPS = currentSettings.startingFPS;
+            tickInterval = 1.0f / targetFPS;
+        }
+        else
+        {
+            currentSettings.startingFPS = DefaultSettings.startingFPS;
+            tickTimer = 0f;
+            targetFPS = currentSettings.startingFPS;
+            tickInterval = 1.0f / targetFPS;
+        }
+
+        if (elementLookup.TryGetValue(DSEIDSettingsField.text.ToLower(), out ElementRegistryIndex DSEIDElement))
+        {
+            currentSettings.startingEquippedID = DSEIDElement.key.ToLower();
+        }
+        else
+        {
+            currentSettings.startingEquippedID = DefaultSettings.startingEquippedID;
+        }
+
+        if (int.TryParse(DBSSettingsField.text, out int trgbs)) // trust me bro trgbs means target brush size and  n o t h i n g  else
+        {
+            currentSettings.startingBrushSize = trgbs;
+        }
+        else
+        {
+            currentSettings.startingBrushSize = DefaultSettings.startingBrushSize;
+        }
+
+        if (LMOGSSettingsButton.image.sprite == ButtonTrueImage)
+        {
+            currentSettings.loadModsOnStartup = true;
+        }
+        else
+        {
+            currentSettings.loadModsOnStartup = false;
+        }
+
+
+        SettingsWrapper wannasave = new SettingsWrapper();
+        wannasave.settings = new List<Sttngs>();
+        wannasave.settings.Add(currentSettings);
+
+        string JSONText = JsonUtility.ToJson(wannasave, true);
+        string savePath = Path.Combine(Application.persistentDataPath, settingsFilePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(savePath));
+
+        File.WriteAllText(savePath, JSONText);
+    }
+
+    public void StepSimulation()
+    {
+        currentTick += 1;
+        tickTimer = 0f;
+
+        UpdateGrid();
     }
 
 #pragma warning disable CS8632 // The annotation for nullable reference types should only be used in code within a '#nullable' annotations context.
@@ -581,7 +973,7 @@ public class GridSystem : MonoBehaviour
             }
             else
             {
-                Debug.LogWarning("UH OH! NO PATH AAAAAAAA");
+                Debug.LogError("UH OH! NO PATH AAAAAAAA");
             }
         }
         else if (Type == "loadModdedElementFile")
@@ -602,3 +994,5 @@ public class GridSystem : MonoBehaviour
         }
     }
 }
+// omg theres waaaaay too much code here lmaoo
+// but yk what? i ant going to do  a n y t h i n g  about it now, thats future me's job :P

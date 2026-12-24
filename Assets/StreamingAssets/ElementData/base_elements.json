@@ -3,9 +3,9 @@
         {
             "key" : "empty",
             "type" : 0,
-            "density" : 0.0,
+            "density" : 1.225,
             "colorPalette" : [
-                {"r" : 0, "g" : 0, "b" : 0, "a" : 255}
+                {"r" : 0, "g" : 0, "b" : 0, "a" : 0}
             ],
             "hardness" : 0.0,
             "blastResistance" : 0.0,
@@ -21,7 +21,7 @@
             "density" : 1602.0,
             "colorPalette" : [
                 {"r" : 255, "g" : 245, "b" : 160, "a" : 255},
-                {"r" : 241, "g" : 233, "b" : 265, "a" : 255},
+                {"r" : 255, "g" : 252, "b" : 158, "a" : 255},
                 {"r" : 238, "g" : 229, "b" : 147, "a" : 255},
                 {"r" : 221, "g" : 210, "b" : 105, "a" : 255}
             ],
@@ -36,7 +36,7 @@
         {
             "key" : "water",
             "type" : 4,
-            "density" : 1602.0,
+            "density" : 997.0,
             "colorPalette" : [
                 {"r" : 0, "g" : 18, "b" : 248, "a" : 255},
                 {"r" : 0, "g" : 48, "b" : 248, "a" : 255},
@@ -50,7 +50,7 @@
             "meltTo" : "nil",
             "freezeTo" : "nil"
         },
-                {
+        {
             "key" : "wall",
             "type" : 2,
             "density" : 0.0,
@@ -59,6 +59,23 @@
                 {"r" : 95, "g" : 95, "b" : 95, "a" : 255},
                 {"r" : 110, "g" : 110, "b" : 110, "a" : 255},
                 {"r" : 90, "g" : 90, "b" : 90, "a" : 255}
+            ],
+            "hardness" : 0.0,
+            "blastResistance" : 0.0,
+            "conductivity" : 0.0,
+            "stateFreezingPoint" : 0.0,
+            "stateMeltingPoint" : 0.0,
+            "meltTo" : "nil",
+            "freezeTo" : "nil"
+        },
+        {
+            "key" : "nitrogen",
+            "type" : 5,
+            "density" : 0.0,
+            "colorPalette" : [
+                {"r" : 143, "g" : 197, "b" : 236, "a" : 255},
+                {"r" : 134, "g" : 197, "b" : 255, "a" : 255},
+                {"r" : 119, "g" : 203, "b" : 255, "a" : 255}
             ],
             "hardness" : 0.0,
             "blastResistance" : 0.0,
